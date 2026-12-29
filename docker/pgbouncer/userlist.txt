@@ -1,0 +1,3 @@
+"sms_control" "sms_control_dev"
+"sms_school_alpha" "sms_alpha_dev"
+"sms_school_beta" "sms_beta_dev"

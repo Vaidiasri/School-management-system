@@ -1,0 +1,31 @@
+{
+  "name": "sms-platform",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Franchise-Based School Management System (Separated backend/ Node+Express & frontend/ React+Vite+TS, pnpm Workspace, Docker)",
+  "packageManager": "pnpm@12.21.0",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "dev": "turbo run dev",
+    "dev:api": "pnpm --filter @sms/api dev",
+    "dev:admin": "pnpm --filter @sms/admin-portal dev",
+    "dev:teacher": "pnpm --filter @sms/teacher-portal dev",
+    "dev:parent": "pnpm --filter @sms/parent-portal dev",
+    "dev:student": "pnpm --filter @sms/student-portal dev",
+    "dev:admission": "pnpm --filter @sms/admission-portal dev",
+    "build": "turbo run build",
+    "typecheck": "turbo run typecheck",
+    "clean": "turbo run clean",
+    "docker:dev:up": "docker compose -f docker/docker-compose.dev.yml up -d",
+    "docker:dev:down": "docker compose -f docker/docker-compose.dev.yml down",
+    "docker:dev:logs": "docker compose -f docker/docker-compose.dev.yml logs -f",
+    "docker:prod:up": "docker compose -f docker/docker-compose.prod.yml up -d --build",
+    "docker:prod:down": "docker compose -f docker/docker-compose.prod.yml down"
+  },
+  "devDependencies": {
+    "turbo": "^2.5.0",
+    "typescript": "^5.8.2"
+  }
+}

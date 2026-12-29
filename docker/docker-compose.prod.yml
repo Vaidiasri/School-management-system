@@ -1,0 +1,114 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres_dev_password}
+      POSTGRES_DB: postgres
+    volumes:
+      - sms_prod_pg_data:/var/lib/postgresql/data
+      - ./postgres/init-multi-db.sql:/docker-entrypoint-initdb.d/01-init-multi-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  pgbouncer:
+    image: edoburu/pgbouncer:v1.24.1-p0
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./pgbouncer/pgbouncer.ini:/etc/pgbouncer/pgbouncer.ini:ro
+      - ./pgbouncer/userlist.txt:/etc/pgbouncer/userlist.txt:ro
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - sms_prod_redis_data:/data
+
+  api:
+    build:
+      context: ..
+      dockerfile: backend/api/Dockerfile
+    ports:
+      - "4000:4000"
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      CONTROL_DATABASE_URL: postgresql://sms_control:sms_control_dev@pgbouncer:6432/sms_control
+      SCHOOL_ALPHA_DB_URL: postgresql://sms_school_alpha:sms_alpha_dev@pgbouncer:6432/sms_school_alpha
+      SCHOOL_BETA_DB_URL: postgresql://sms_school_beta:sms_beta_dev@pgbouncer:6432/sms_school_beta
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${JWT_SECRET:-change-this-production-secret-32-chars-min}
+      CORS_ORIGINS: http://localhost:3001,http://localhost:3002,http://localhost:3003,http://localhost:3004,http://localhost:3005
+    depends_on:
+      - pgbouncer
+      - redis
+    restart: unless-stopped
+
+  admin-portal:
+    build:
+      context: ..
+      dockerfile: frontend/admin-portal/Dockerfile
+      args:
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:4000}
+    ports:
+      - "3001:3001"
+    depends_on:
+      - api
+    restart: unless-stopped
+
+  teacher-portal:
+    build:
+      context: ..
+      dockerfile: frontend/teacher-portal/Dockerfile
+      args:
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:4000}
+    ports:
+      - "3002:3002"
+    depends_on:
+      - api
+    restart: unless-stopped
+
+  parent-portal:
+    build:
+      context: ..
+      dockerfile: frontend/parent-portal/Dockerfile
+      args:
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:4000}
+    ports:
+      - "3003:3003"
+    depends_on:
+      - api
+    restart: unless-stopped
+
+  student-portal:
+    build:
+      context: ..
+      dockerfile: frontend/student-portal/Dockerfile
+      args:
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:4000}
+    ports:
+      - "3004:3004"
+    depends_on:
+      - api
+    restart: unless-stopped
+
+  admission-portal:
+    build:
+      context: ..
+      dockerfile: frontend/admission-portal/Dockerfile
+      args:
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:4000}
+    ports:
+      - "3005:3005"
+    depends_on:
+      - api
+    restart: unless-stopped
+
+volumes:
+  sms_prod_pg_data:
+  sms_prod_redis_data:
