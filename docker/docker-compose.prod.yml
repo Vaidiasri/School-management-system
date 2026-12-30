@@ -29,6 +29,20 @@ services:
     volumes:
       - sms_prod_redis_data:/data
 
+  migrator:
+    build:
+      context: ..
+      dockerfile: backend/migrator/Dockerfile
+    environment:
+      NODE_ENV: production
+      CONTROL_DATABASE_URL: postgresql://sms_control:sms_control_dev@postgres:5432/sms_control
+      SCHOOL_ALPHA_DB_URL: postgresql://sms_school_alpha:sms_alpha_dev@postgres:5432/sms_school_alpha
+      SCHOOL_BETA_DB_URL: postgresql://sms_school_beta:sms_beta_dev@postgres:5432/sms_school_beta
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
   api:
     build:
       context: ..

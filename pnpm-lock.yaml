@@ -258,6 +258,40 @@ importers:
         specifier: ^5.8.2
         version: 5.9.3
 
+  backend/migrator:
+    dependencies:
+      '@sms/db-control':
+        specifier: workspace:*
+        version: link:../../packages/db-control
+      '@sms/db-school':
+        specifier: workspace:*
+        version: link:../../packages/db-school
+      dotenv:
+        specifier: ^16.4.7
+        version: 16.6.1
+      drizzle-orm:
+        specifier: ^0.39.3
+        version: 0.39.3(@types/pg@8.23.1)(pg@8.23.1)
+      pg:
+        specifier: ^8.13.3
+        version: 8.23.1
+    devDependencies:
+      '@sms/config':
+        specifier: workspace:*
+        version: link:../../packages/config
+      '@types/node':
+        specifier: ^22.13.0
+        version: 22.20.8
+      '@types/pg':
+        specifier: ^8.11.11
+        version: 8.23.1
+      tsx:
+        specifier: ^4.19.2
+        version: 4.23.16
+      typescript:
+        specifier: ^5.8.2
+        version: 5.9.3
+
   frontend/admin-portal:
     dependencies:
       '@sms/api-client':
@@ -498,6 +532,9 @@ importers:
       '@sms/config':
         specifier: workspace:*
         version: link:../config
+      '@types/node':
+        specifier: ^22.13.0
+        version: 22.20.8
       '@types/pg':
         specifier: ^8.11.11
         version: 8.23.1
@@ -520,6 +557,9 @@ importers:
       '@sms/config':
         specifier: workspace:*
         version: link:../config
+      '@types/node':
+        specifier: ^22.13.0
+        version: 22.20.8
       '@types/pg':
         specifier: ^8.11.11
         version: 8.23.1
