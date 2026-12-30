@@ -12,8 +12,9 @@ Built with **`pnpm` workspaces**, cleanly separated into **`backend/`** (Node.js
 ## Key Capabilities (Phase 1)
 - **Hybrid Franchise Control Plane:** Dedicated PostgreSQL DB per school + Central Control Plane DB for templates, branding, rolled-up HQ analytics & inter-branch transfers.
 - **Full School Lifecycle:** Inquiry & Admissions CRM → SIS → Academics & Timetable → Attendance → Exams & Report Cards → Fees & Finance → HR & Payroll → Library → Basic Transport → Events/Activities & Certificates → Multi-Dept No-Dues Clearance → Auto-Numbered TC / Leaving Certificates.
+- **Automated Fleet Migrations & Seeding:** `backend/migrator` migrates the Control Plane DB first, then applies versioned Drizzle SQL migrations across every school DB in safe batches with audit logging.
 - **Dynamic White-Labeling & i18n:** Per-school brand colors/logos via School Code (`ALPHA01`, `BETA02`) with English (`en`), Hindi (`hi`), and Marathi (`mr`) support.
-- **Docker-First Deployment:** Multi-stage Node 22 Alpine API container + tiny `nginx:1.27-alpine` SPA containers + Compose stacks with PgBouncer, Redis, MinIO & Mailpit.
+- **Docker-First Deployment:** Multi-stage Node 22 Alpine API & migrator containers + tiny `nginx:1.27-alpine` SPA containers + Compose stacks with PgBouncer, Redis, MinIO & Mailpit.
 
 ---
 
@@ -22,7 +23,8 @@ Built with **`pnpm` workspaces**, cleanly separated into **`backend/`** (Node.js
 ```text
 sms/
 ├── backend/
-│   └── api/                  # @sms/api — Node.js 22 + Express 5 (:4000)
+│   ├── api/                  # @sms/api — Node.js 22 + Express 5 (:4000)
+│   └── migrator/             # @sms/migrator — Control + Fleet DB migrator & idempotent seeder
 ├── frontend/
 │   ├── admin-portal/         # @sms/admin-portal — Super Admin, HQ, Principal, Staff (:3001)
 │   ├── teacher-portal/       # @sms/teacher-portal — Attendance, Timetable, Homework, Marks (:3002)
@@ -32,14 +34,14 @@ sms/
 ├── packages/                 # Shared workspace packages (write once, reuse everywhere)
 │   ├── config/               # Shared TypeScript configs (base, node, react)
 │   ├── contracts/            # Shared Zod schemas, RBAC roles, DTOs & branding types
-│   ├── db-control/           # Drizzle schema for Central Control Plane DB
-│   ├── db-school/            # Drizzle schema for isolated Per-School DBs
+│   ├── db-control/           # Drizzle schema & SQL migrations for Central Control Plane DB (6 tables)
+│   ├── db-school/            # Drizzle schema & SQL migrations for Per-School DBs (19 tables)
 │   ├── i18n/                 # Translation dictionaries (en, hi, mr)
 │   ├── api-client/           # Typed HTTP client for Express API
 │   └── ui/                   # Shared white-label PortalShell, StatCard, SectionCard & Badges
 ├── docker/
 │   ├── docker-compose.dev.yml    # Local infra: Control DB + 2 School DBs, PgBouncer, Redis, MinIO, Mailpit
-│   ├── docker-compose.prod.yml   # Full containerized stack (API + 5 Nginx portals + DB stack)
+│   ├── docker-compose.prod.yml   # Full containerized stack (Migrator + API + 5 Nginx portals + DB stack)
 │   ├── postgres/init-multi-db.sql
 │   └── pgbouncer/                # Transaction-pooling config
 ├── SOW_School_Management_System.md
@@ -50,7 +52,9 @@ sms/
 
 ---
 
-## How `packages/` Connects Everything
+## Visual Guides
+
+### 1. How `packages/` Connects Everything
 
 Think of **`packages/`** as the shared toolbox linked locally by **`pnpm` workspaces** (nothing is published to npm):
 
@@ -68,6 +72,7 @@ flowchart LR
 
     subgraph BE["backend/"]
         API["api (Express 5 :4000)"]
+        MIG["migrator (Fleet DB runner)"]
     end
 
     subgraph FE["frontend/ (React + Vite Apps)"]
@@ -82,12 +87,72 @@ flowchart LR
     DBS --> API
     CON --> API
     CFG --> API
+    DBC --> MIG
+    DBS --> MIG
 
     CON --> FE
     I18N --> FE
     UI --> FE
     API_C --> FE
     CFG --> FE
+```
+
+### 2. Dual-Database Architecture (`db-control` vs. `db-school`)
+
+Because each school gets its **own isolated PostgreSQL database**, we maintain **two separate Drizzle SQL migrations**:
+
+```mermaid
+flowchart TB
+    subgraph CTRL["packages/db-control (6 Tables - ONE Central DB)"]
+        C1["franchises\n(Apex Education Franchise)"]
+        C2["schools\n(ALPHA01, BETA02 + DB routing ref)"]
+        C3["master_templates\n(CBSE / ICSE TC & Report layouts)"]
+        C4["inter_branch_transfers\n(Cross-DB transfer coordinator)"]
+        C5["hq_analytics_snapshots\n(Rolled-up HQ KPIs)"]
+        C6["fleet_migration_logs\n(Tracks schema version per school)"]
+    end
+
+    subgraph SCH["packages/db-school (19 Tables - COPIED per School DB)"]
+        S1["Auth & Academics\nusers, academic_years, class_sections,\nnumber_sequences"]
+        S2["Admissions & SIS\nadmission_inquiries, students"]
+        S3["Daily Ops\nattendance_records, exams, exam_marks"]
+        S4["Money & HR\nfee_invoices, fee_payments, staff_profiles"]
+        S5["Campus & Exit\nlibrary_books, library_loans, transport_routes,\nschool_events, no_dues_clearances,\ntransfer_certificates, audit_logs"]
+    end
+
+    CTRL -. "1 Central Registry\npoints to N School DBs" .-> SCH
+```
+
+### 3. Automated Fleet Migration & Seeding (`pnpm db:setup`)
+
+```mermaid
+flowchart LR
+    CMD["pnpm db:setup\n(or sms-migrator Docker container)"] --> STEP1["Step 1: migrateControlDb()\nRuns 0000_far_captain_universe.sql\non sms_control (6 tables)"]
+    STEP1 --> STEP2["Step 2: migrateFleet()\nReads active schools from Control DB\nRuns 0000_deep_cyclops.sql in batches\non sms_school_alpha & sms_school_beta\nLogs result in fleet_migration_logs"]
+    STEP2 --> STEP3["Step 3: runSeeds()\n(Safe to re-run - skips duplicates)\nSeeds Apex Franchise, ALPHA01 (CBSE),\nBETA02 (ICSE), users, students,\nsequences, fees, library, bus & events"]
+```
+
+### 4. Request Lifecycle & DB-per-School Isolation
+
+```mermaid
+sequenceDiagram
+    participant U as Frontend Portal
+    participant API as Express 5 API (:4000)
+    participant AUTH as JWT + Role Check
+    participant TR as Tenant Router (AsyncLocalStorage)
+    participant DB as Isolated School DB
+
+    U->>API: POST /api/v1/auth/login (ALPHA01, email, password)
+    API->>DB: Lookup user in sms_school_alpha & verify scrypt hash
+    DB-->>API: User verified (role = TEACHER)
+    API-->>U: Return signed JWT (contains schoolCode = ALPHA01)
+
+    U->>API: POST /api/v1/attendance/batch (Bearer JWT)
+    API->>AUTH: Verify JWT & check role (TEACHER / ADMIN / PRINCIPAL)
+    AUTH->>TR: Bind sms_school_alpha pool to request context
+    TR->>DB: Batch upsert attendance_records (ON CONFLICT DO UPDATE)
+    DB-->>API: Saved safely (BETA02 DB is NEVER touched!)
+    API-->>U: 201 Created
 ```
 
 ---
@@ -97,6 +162,7 @@ flowchart LR
 | Service | Package | Tech | Port |
 | :--- | :--- | :--- | :---: |
 | Backend API | `@sms/api` | Node.js 22 + Express 5 + TS | `4000` |
+| Fleet Migrator | `@sms/migrator` | Node.js 22 + Drizzle Migrator + TS | one-shot |
 | Admin / HQ Portal | `@sms/admin-portal` | React 19 + Vite 6 + TS | `3001` |
 | Teacher Portal | `@sms/teacher-portal` | React 19 + Vite 6 + TS | `3002` |
 | Parent Portal | `@sms/parent-portal` | React 19 + Vite 6 + TS | `3003` |
@@ -107,25 +173,37 @@ Backing dev services (`pnpm docker:dev:up`): PostgreSQL (`5432`), PgBouncer (`64
 
 ---
 
+## Demo Seeded Accounts (Password: `Password@123`)
+
+| School Code | Board | DB Name | Seeded Users |
+| :--- | :---: | :--- | :--- |
+| **`ALPHA01`** | CBSE | `sms_school_alpha` | `admin@`, `principal@`, `teacher@`, `parent@`, `student@alpha01.school.in` |
+| **`BETA02`** | ICSE | `sms_school_beta` | `admin@`, `principal@`, `teacher@`, `parent@`, `student@beta02.school.in` |
+
+---
+
 ## Quick Start (Local Development)
 
 ### Prerequisites
 - Node.js `>= 22`
 - `pnpm >= 10` (repo uses `pnpm@12.21.0`)
-- Docker Desktop (optional for local preview; required for full DB/Docker stack)
+- Docker Desktop (required for local Postgres/PgBouncer/Redis/MinIO/Mailpit & full container runs)
 
 ### Commands
 ```bash
 # 1. Create environment file
 cp .env.example .env
 
-# 2. (Optional) Start Postgres (Control + Alpha + Beta), PgBouncer, Redis, MinIO & Mailpit
+# 2. Start Postgres (Control + Alpha + Beta), PgBouncer, Redis, MinIO & Mailpit
 pnpm docker:dev:up
 
 # 3. Install dependencies
 pnpm install
 
-# 4. Run Express API + all 5 React/Vite portals concurrently
+# 4. Run Control Plane migration + Fleet School migrations + Idempotent seed
+pnpm db:setup
+
+# 5. Run Express API + all 5 React/Vite portals concurrently
 pnpm dev
 ```
 
@@ -133,43 +211,44 @@ pnpm dev
 
 ---
 
-## Build, Typecheck & Full Docker Run
+## Database, Build, Typecheck & Full Docker Commands
 
 ```bash
-pnpm build            # Build all shared packages, Express API & 5 Vite SPAs
+pnpm db:generate      # Generate Drizzle SQL migrations for db-control & db-school
+pnpm db:migrate       # Run Control Plane + Fleet School migrations
+pnpm db:seed          # Run idempotent seed data into Control, ALPHA01 & BETA02
+pnpm db:setup         # Run db:migrate + db:seed end-to-end
+
+pnpm build            # Build all shared packages, API, migrator & 5 Vite SPAs
 pnpm typecheck        # Type-check all workspace packages
-pnpm docker:prod:up   # Build & run all Docker containers (API + 5 Nginx SPAs + DB stack)
+
+pnpm docker:prod:up   # Build & run all Docker containers (Migrator + API + 5 Nginx SPAs + DB stack)
 pnpm docker:prod:down # Stop & remove containers
 ```
 
 ---
 
-## Sample API Endpoints
+## API Endpoints
 
-- `GET /health/live` — Liveness probe
-- `GET /health/ready` — Readiness probe
-- `GET /api/v1/public/schools/ALPHA01/theme` — Green Valley Public School (CBSE) brand theme
-- `GET /api/v1/public/schools/BETA02/theme` — Horizon International Academy (ICSE) brand theme
-- `POST /api/v1/public/schools/:schoolCode/admissions/inquiries` — Submit online admission inquiry
-- `POST /api/v1/auth/demo-token` — Issue local demo JWT for testing tenant-scoped endpoints
-
----
-
-## GitHub First-Commit Checklist
-```bash
-git init
-git add .
-git status            # Verify .env, node_modules/ and dist/ are ignored
-git commit -m "chore: initial monorepo scaffold (backend Express 5, frontend React+Vite portals, Docker)"
-git branch -M main
-git remote add origin https://github.com/<your-username>/<your-repo>.git
-git push -u origin main
-```
+| Method & Route | Auth / Role | Purpose |
+| :--- | :--- | :--- |
+| `GET /health/live` | Public | Liveness probe |
+| `GET /health/ready` | Public | Readiness probe |
+| `GET /api/v1/public/schools/:schoolCode/theme` | Public | Dynamic white-label branding theme (`ALPHA01`, `BETA02`) |
+| `POST /api/v1/public/schools/:schoolCode/admissions/inquiries` | Public | Saves inquiry into school DB *(dev fallback if DB offline)* |
+| `POST /api/v1/auth/login` | Public | Verifies `scrypt` password against school DB → returns JWT |
+| `POST /api/v1/auth/demo-token` | Dev only | Local demo JWT issuer (disabled in `production`) |
+| `GET /api/v1/dashboard/summary` | JWT | Live student, inquiry, staff & pending-invoice counts |
+| `GET /api/v1/admissions/inquiries` | JWT + Admission/Admin/HQ | Lists recent admission inquiries for that school |
+| `GET /api/v1/students` | JWT + Staff/Admin | Lists enrolled students from that school's DB |
+| `POST /api/v1/attendance/batch` | JWT + Teacher/Admin | Batched attendance upsert (`ON CONFLICT DO UPDATE`) |
+| `POST /api/v1/exit/tc-requests` | JWT + Parent/Admin | Transactional creation of all 5 No-Dues clearance rows |
+| `GET /api/v1/control-plane/schools` | JWT + Super Admin/HQ | Lists all schools & schema versions from `sms_control` |
+| `GET /api/v1/control-plane/hq-summary` | JWT + Super Admin/HQ | Rolled-up HQ KPIs from `hq_analytics_snapshots` |
 
 ---
 
 ## Next Milestones
-1. Add Drizzle migration scripts & seed data (`packages/db-control` + `packages/db-school`) + `sms-migrator` container.
-2. Add real DB-backed Auth (login, refresh tokens, TOTP MFA) & full CRUD modules (Admissions → SIS → Attendance → Exams → Fees → Payroll → Library → Transport → Events → No-Dues/TC).
-3. Add `backend/workers` (BullMQ) and `backend/pdf-service` (Playwright Chromium with bundled Noto Indic fonts).
-4. Add React Native (Expo) unified mobile app.
+1. Connect all 5 React portals to real login (`/auth/login`) and live CRUD screens (Admissions → Enrollment, Fees/Receipts, Exams/Report Cards, Library, Transport, Events, No-Dues → TC).
+2. Add `backend/workers` (BullMQ priority queues & per-tenant fairness) and `backend/pdf-service` (Playwright Chromium with bundled Noto Indic fonts).
+3. Add React Native (Expo) unified mobile app.
