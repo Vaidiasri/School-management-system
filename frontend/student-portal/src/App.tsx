@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
-import type { SchoolTheme } from "@sms/contracts";
+import type { AuthUser, SchoolTheme } from "@sms/contracts";
 import { createSmsClient } from "@sms/api-client";
 import { getDictionary, type LocaleCode } from "@sms/i18n";
-import { PortalShell, SectionCard, StatCard, StatusBadge } from "@sms/ui";
+import { LoginPanel, PortalShell, SectionCard, StatCard, StatusBadge } from "@sms/ui";
 
 const FALLBACK_THEMES: Record<string, SchoolTheme> = {
   ALPHA01: {
@@ -31,11 +31,45 @@ export default function App() {
   const [activeNav, setActiveNav] = useState("dashboard");
   const [theme, setTheme] = useState<SchoolTheme>(FALLBACK_THEMES.ALPHA01);
   const [apiOnline, setApiOnline] = useState(false);
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [authMode, setAuthMode] = useState<"checking" | "login" | "authenticated" | "preview">("checking");
 
   const client = useMemo(
-    () => createSmsClient({ baseUrl: import.meta.env.VITE_API_URL ?? "http://localhost:4000" }),
+    () =>
+      createSmsClient({
+        baseUrl: import.meta.env.VITE_API_URL ?? "http://localhost:4000",
+        onSessionExpired: () => {
+          setAuthUser(null);
+          setAuthMode("login");
+        },
+      }),
     []
   );
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const ok = await client.refresh();
+        if (ok) {
+          const meRes = await client.me();
+          if (!active) return;
+          if (meRes.data) {
+            setAuthUser(meRes.data.user);
+            setSchoolCode(meRes.data.schoolCode);
+            setAuthMode("authenticated");
+            return;
+          }
+        }
+      } catch {
+        // Fall through to LoginPanel
+      }
+      if (active) setAuthMode("login");
+    })();
+    return () => {
+      active = false;
+    };
+  }, [client]);
 
   useEffect(() => {
     setTheme(FALLBACK_THEMES[schoolCode] ?? FALLBACK_THEMES.ALPHA01);
@@ -49,6 +83,50 @@ export default function App() {
       })
       .catch(() => setApiOnline(false));
   }, [client, schoolCode]);
+
+  async function handleLogin(creds: { schoolCode: string; email: string; password: string }) {
+    const res = await client.login(creds);
+    if (res.data) {
+      setAuthUser(res.data.user);
+      setSchoolCode(res.data.schoolCode);
+      setAuthMode("authenticated");
+      setApiOnline(true);
+    }
+  }
+
+  async function handleLogout() {
+    if (authMode === "authenticated") {
+      try {
+        await client.logout();
+      } catch {
+        // Ignore network errors while clearing client session
+      }
+    }
+    setAuthUser(null);
+    setAuthMode("login");
+  }
+
+  if (authMode === "checking") {
+    return (
+      <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", color: "#475569", fontSize: 14 }}>
+        Checking secure session...
+      </div>
+    );
+  }
+
+  if (authMode === "login") {
+    return (
+      <LoginPanel
+        portalTitle="Student Portal"
+        schoolCode={schoolCode}
+        onSchoolCodeChange={setSchoolCode}
+        defaultEmail={`student@${schoolCode.toLowerCase()}.school.in`}
+        primaryHex={theme.primaryHex}
+        onSubmit={handleLogin}
+        onSkipDemo={() => setAuthMode("preview")}
+      />
+    );
+  }
 
   const dict = getDictionary(locale);
 
@@ -76,8 +154,10 @@ export default function App() {
       navItems={navItems}
       activeNavId={activeNav}
       onSelectNav={setActiveNav}
-      userName="Aarav Deshmukh"
-      userRole="Grade 9-A · Blue House"
+      userName={authUser?.fullName ?? "Aarav Deshmukh"}
+      userRole={authUser?.role ?? "Preview · Student"}
+      onLogout={handleLogout}
+      logoutLabel={authMode === "authenticated" ? "Sign Out" : "Sign In"}
     >
       <div className="sms-grid-4">
         <StatCard label="Attendance" value="95.2%" hint="Keep above 75% board norm" accent="#15803d" />
