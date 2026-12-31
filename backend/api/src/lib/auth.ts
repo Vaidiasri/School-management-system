@@ -1,4 +1,4 @@
-import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { SignJWT, jwtVerify } from "jose";
 import type { Request, Response, NextFunction } from "express";
 import type { UserRole } from "@sms/contracts";
@@ -7,6 +7,10 @@ import { AppError } from "./errors.js";
 
 const secretKey = new TextEncoder().encode(env.JWT_SECRET);
 
+export const REFRESH_COOKIE_NAME = "sms_refresh";
+export const SCHOOL_CODE_COOKIE_NAME = "sms_school_code";
+export const REFRESH_COOKIE_PATH = "/api/v1/auth";
+
 export interface AuthTokenPayload {
   userId: string;
   email: string;
@@ -14,6 +18,7 @@ export interface AuthTokenPayload {
   schoolId: string;
   schoolCode: string;
   franchiseId: string;
+  sid?: string;
 }
 
 declare global {
@@ -37,6 +42,46 @@ export function verifyPassword(plain: string, stored: string): boolean {
   const derivedBuf = scryptSync(plain, salt, 64);
   if (keyBuf.length !== derivedBuf.length) return false;
   return timingSafeEqual(keyBuf, derivedBuf);
+}
+
+// Cryptographically random opaque refresh token (never stored in plain text)
+export function generateRefreshToken(): string {
+  return randomBytes(48).toString("base64url");
+}
+
+// SHA-256 hash stored in refresh_sessions.token_hash
+export function hashRefreshToken(rawToken: string): string {
+  return createHash("sha256").update(rawToken).digest("hex");
+}
+
+export function setRefreshCookies(
+  res: Response,
+  schoolCode: string,
+  rawRefreshToken: string,
+  maxAgeMs: number
+): void {
+  const secure = env.NODE_ENV === "production";
+  const cookieOpts = {
+    httpOnly: true,
+    secure,
+    sameSite: "lax" as const,
+    path: REFRESH_COOKIE_PATH,
+    maxAge: maxAgeMs,
+  };
+  res.cookie(REFRESH_COOKIE_NAME, rawRefreshToken, cookieOpts);
+  res.cookie(SCHOOL_CODE_COOKIE_NAME, schoolCode, cookieOpts);
+}
+
+export function clearRefreshCookies(res: Response): void {
+  const secure = env.NODE_ENV === "production";
+  const clearOpts = {
+    httpOnly: true,
+    secure,
+    sameSite: "lax" as const,
+    path: REFRESH_COOKIE_PATH,
+  };
+  res.clearCookie(REFRESH_COOKIE_NAME, clearOpts);
+  res.clearCookie(SCHOOL_CODE_COOKIE_NAME, clearOpts);
 }
 
 export async function signAccessToken(payload: AuthTokenPayload): Promise<string> {

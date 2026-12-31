@@ -45,6 +45,26 @@ export const LoginRequestSchema = z.object({
 });
 export type LoginRequest = z.infer<typeof LoginRequestSchema>;
 
+export interface AuthUser {
+  id: string;
+  email: string;
+  fullName: string;
+  role: UserRole;
+  preferredLocale: SupportedLocale;
+}
+
+export interface AuthSessionResponse {
+  accessToken: string;
+  user: AuthUser;
+  schoolCode: string;
+}
+
+export interface AuthRefreshResponse {
+  accessToken: string;
+  schoolCode: string;
+  role: UserRole;
+}
+
 export const AdmissionInquirySchema = z.object({
   studentName: z.string().min(2).max(120),
   dateOfBirth: z.string().min(4),

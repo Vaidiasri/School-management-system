@@ -8,25 +8,17 @@ import {
   numberSequences,
   staffProfiles,
   students,
-  users,
 } from "@sms/db-school";
 import { franchises, hqAnalyticsSnapshots, schools } from "@sms/db-control";
 import {
   AdmissionInquirySchema,
-  LoginRequestSchema,
   MarkAttendanceBatchSchema,
   TcRequestSchema,
-  type UserRole,
 } from "@sms/contracts";
 import { env } from "../config/env.js";
 import { ok, AppError } from "../lib/errors.js";
 import { validateBody } from "../lib/validate.js";
-import {
-  requireAuth,
-  requireRoles,
-  signAccessToken,
-  verifyPassword,
-} from "../lib/auth.js";
+import { requireAuth, requireRoles } from "../lib/auth.js";
 import {
   DEMO_SCHOOLS,
   bindTenantContext,
@@ -173,81 +165,7 @@ apiRouter.get("/public/schools/:schoolCode/preview/:portal", (req, res) => {
   return ok(res, base, 200, school.schoolCode);
 });
 
-// --- 2. Authentication (Real DB-Backed Login + Dev Demo Token) ---
-apiRouter.post("/auth/login", validateBody(LoginRequestSchema), async (req, res, next) => {
-  try {
-    const { schoolCode, email, password } = req.body;
-    const school = DEMO_SCHOOLS[schoolCode];
-    if (!school) {
-      return next(new AppError(404, "SCHOOL_NOT_FOUND", "Invalid school code"));
-    }
-
-    const db = getSchoolDb(school.schoolCode, school.dbUrl);
-    const [user] = await db
-      .select()
-      .from(users)
-      .where(eq(users.email, email.toLowerCase()))
-      .limit(1);
-
-    if (!user || !user.isActive || !verifyPassword(password, user.passwordHash)) {
-      return next(new AppError(401, "INVALID_CREDENTIALS", "Invalid email or password"));
-    }
-
-    const accessToken = await signAccessToken({
-      userId: user.id,
-      email: user.email,
-      role: user.role as UserRole,
-      schoolId: school.id,
-      schoolCode: school.schoolCode,
-      franchiseId: school.franchiseId,
-    });
-
-    return ok(
-      res,
-      {
-        accessToken,
-        user: {
-          id: user.id,
-          email: user.email,
-          fullName: user.fullName,
-          role: user.role,
-          preferredLocale: user.preferredLocale,
-        },
-        schoolCode: school.schoolCode,
-      },
-      200,
-      school.schoolCode
-    );
-  } catch (err) {
-    return next(err);
-  }
-});
-
-if (env.NODE_ENV !== "production") {
-  apiRouter.post("/auth/demo-token", async (req, res, next) => {
-    try {
-      const schoolCode = String(req.body?.schoolCode ?? "ALPHA01").toUpperCase();
-      const role = req.body?.role ?? "SCHOOL_ADMIN";
-      const school = DEMO_SCHOOLS[schoolCode];
-      if (!school) {
-        return next(new AppError(404, "SCHOOL_NOT_FOUND", "Unknown school code"));
-      }
-      const token = await signAccessToken({
-        userId: "00000000-0000-4000-8000-000000000001",
-        email: `demo@${schoolCode.toLowerCase()}.school.in`,
-        role,
-        schoolId: school.id,
-        schoolCode: school.schoolCode,
-        franchiseId: school.franchiseId,
-      });
-      return ok(res, { accessToken: token, schoolCode: school.schoolCode, role }, 200, schoolCode);
-    } catch (err) {
-      return next(err);
-    }
-  });
-}
-
-// --- 3. Protected Tenant-Scoped CRUD Endpoints (Isolated DB-per-School) ---
+// --- 2. Protected Tenant-Scoped CRUD Endpoints (Isolated DB-per-School) ---
 apiRouter.get(
   "/dashboard/summary",
   requireAuth,

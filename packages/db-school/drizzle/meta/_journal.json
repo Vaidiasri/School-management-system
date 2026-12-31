@@ -8,6 +8,13 @@
       "when": 1798655436542,
       "tag": "0000_deep_cyclops",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798741605533,
+      "tag": "0001_broken_galactus",
+      "breakpoints": true
     }
   ]
 }

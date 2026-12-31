@@ -15,6 +15,7 @@ const EnvSchema = z.object({
     .min(16)
     .default("dev-only-jwt-secret-change-me-in-production-1234"),
   JWT_EXPIRES_IN: z.string().default("15m"),
+  REFRESH_TOKEN_DAYS: z.coerce.number().int().positive().default(7),
   CONTROL_DATABASE_URL: z
     .string()
     .default("postgresql://sms_control:sms_control_dev@localhost:5432/sms_control"),
