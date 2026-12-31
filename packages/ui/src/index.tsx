@@ -23,6 +23,8 @@ export interface PortalShellProps {
   onSelectNav: (id: string) => void;
   userName: string;
   userRole: string;
+  onLogout?: () => void;
+  logoutLabel?: string;
   children: React.ReactNode;
 }
 
@@ -40,6 +42,8 @@ export function PortalShell({
   onSelectNav,
   userName,
   userRole,
+  onLogout,
+  logoutLabel = "Sign Out",
   children,
 }: PortalShellProps) {
   const dict = getDictionary(locale);
@@ -146,6 +150,17 @@ export function PortalShell({
               <span className="sms-status-dot" />
               {apiOnline ? dict.onlineStatus : dict.demoMode}
             </span>
+
+            {onLogout ? (
+              <button
+                type="button"
+                onClick={onLogout}
+                className="sms-btn sms-btn-outline"
+                style={{ padding: "6px 12px", fontSize: 12 }}
+              >
+                {logoutLabel}
+              </button>
+            ) : null}
           </div>
         </header>
 
