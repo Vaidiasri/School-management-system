@@ -52,6 +52,22 @@ export const users = pgTable("users", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
+// Rotating Refresh Token Sessions (hashed opaque tokens + reuse detection by familyId)
+export const refreshSessions = pgTable("refresh_sessions", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  familyId: uuid("family_id").notNull(),
+  tokenHash: varchar("token_hash", { length: 128 }).notNull().unique(),
+  userAgent: text("user_agent"),
+  ipAddress: varchar("ip_address", { length: 64 }),
+  expiresAt: timestamp("expires_at").notNull(),
+  revokedAt: timestamp("revoked_at"),
+  replacedBySessionId: uuid("replaced_by_session_id"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
 // --- Academic Core ---
 export const academicYears = pgTable("academic_years", {
   id: uuid("id").defaultRandom().primaryKey(),

@@ -212,6 +212,94 @@ export function StatusBadge({
   return <span className={`sms-badge sms-badge-${tone}`}>{label}</span>;
 }
 
+export interface LoginPanelProps {
+  portalTitle: string;
+  schoolCode: string;
+  onSchoolCodeChange: (code: string) => void;
+  defaultEmail?: string;
+  primaryHex?: string;
+  onSubmit: (creds: { schoolCode: string; email: string; password: string }) => Promise<void>;
+  onSkipDemo?: () => void;
+}
+
+export function LoginPanel({
+  portalTitle,
+  schoolCode,
+  onSchoolCodeChange,
+  defaultEmail = "",
+  primaryHex = "#1D4ED8",
+  onSubmit,
+  onSkipDemo,
+}: LoginPanelProps) {
+  const [email, setEmail] = React.useState(defaultEmail);
+  const [password, setPassword] = React.useState("");
+  const [loading, setLoading] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setLoading(true);
+    setError(null);
+    try {
+      await onSubmit({ schoolCode, email, password });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Login failed");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div style={{ minHeight: "100vh", background: "#f4f6fb", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
+      <form
+        onSubmit={handleSubmit}
+        className="sms-card"
+        style={{ width: "100%", maxWidth: 420, borderTop: `5px solid ${primaryHex}`, display: "flex", flexDirection: "column", gap: 16 }}
+      >
+        <div>
+          <StatusBadge label="SECURE LOGIN · ROTATING JWT" tone="info" />
+          <h1 style={{ margin: "10px 0 4px", fontSize: 22 }}>{portalTitle}</h1>
+          <p className="sms-card-sub">Short-lived Access JWT (15m) + HttpOnly Rotating Refresh Cookie</p>
+        </div>
+
+        <div className="sms-field">
+          <label>School Code</label>
+          <select value={schoolCode} onChange={(e) => onSchoolCodeChange(e.target.value)}>
+            <option value="ALPHA01">ALPHA01 — Green Valley (CBSE)</option>
+            <option value="BETA02">BETA02 — Horizon Academy (ICSE)</option>
+          </select>
+        </div>
+
+        <div className="sms-field">
+          <label>Email</label>
+          <input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="user@alpha01.school.in" />
+        </div>
+
+        <div className="sms-field">
+          <label>Password</label>
+          <input required type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password@123" />
+        </div>
+
+        {error ? (
+          <div style={{ padding: 10, borderRadius: 8, background: "#fee2e2", color: "#991b1b", fontSize: 12, fontWeight: 600 }}>
+            {error}
+          </div>
+        ) : null}
+
+        <button type="submit" disabled={loading} className="sms-btn" style={{ background: primaryHex, padding: "11px 16px" }}>
+          {loading ? "Signing in..." : "Sign In"}
+        </button>
+
+        {onSkipDemo ? (
+          <button type="button" onClick={onSkipDemo} className="sms-btn sms-btn-outline">
+            Continue in Preview Mode
+          </button>
+        ) : null}
+      </form>
+    </div>
+  );
+}
+
 export const portalBaseStyles = `
   *, *::before, *::after { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; font-family: Inter, "Segoe UI", "Noto Sans Devanagari", system-ui, sans-serif; background: #f4f6fb; color: #0f172a; }
